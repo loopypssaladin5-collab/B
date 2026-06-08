@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Heart Animation</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100vh;
+    background: #000;
+    overflow: hidden;
+  }
+  #canvas-container {
+    width: 100%;
+    height: 100%;
+    position: relative;
+  }
+  /* Overlay text in the background */
+  #love-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+  }
+  #love-text span {
+    font-family: 'Georgia', 'Times New Roman', serif;
+    font-size: clamp(1.1rem, 3.5vw, 2.2rem);
+    font-style: italic;
+    letter-spacing: 0.06em;
+    text-align: center;
+    line-height: 1.6;
+    color: rgba(255, 150, 200, 0.55);
+    text-shadow:
+      0 0 40px rgba(255, 80, 160, 0.6),
+      0 0 80px rgba(220, 40, 120, 0.3);
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-container">
+  <div id="love-text">
+    <span>Je serai toujours à toi Mon Amour</span>
+  </div>
+</div>
+
+<!-- Hidden SVG for heart path sampling -->
+<svg style="position:fixed;left:-9999px;top:-9999px;width:600px;height:552px;visibility:hidden" viewBox="0 0 600 552" xmlns="http://www.w3.org/2000/svg">
+  <path id="heart-path" d="M300,120 C300,70 340,20 385,20 C458,20 522,96 522,188 C522,308 300,490 300,490 C300,490 78,308 78,188 C78,96 142,20 215,20 C260,20 300,70 300,120 Z"/>
+</svg>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+<script>
+(function () {
+  const container = document.getElementById('canvas-container');
+  const loveText  = document.getElementById('love-text');
+
+  /* ── Three.js Setup ── */
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000000);
+
+  const W = container.clientWidth;
+  const H = container.clientHeight;
+
+  const camera = new THREE.PerspectiveCamera(60, W / H, 1, 3000);
+  camera.position.z = 500;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(W, H);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  /* ── Particle Texture ── */
+  const texCanvas = document.createElement('canvas');
+  texCanvas.width = 32; texCanvas.height = 32;
+  const tc = texCanvas.getContext('2d');
+  const gr = tc.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0,   'rgba(255, 180, 210, 1.0)');
+  gr.addColorStop(0.3, 'rgba(240, 80,  160, 0.9)');
+  gr.addColorStop(0.6, 'rgba(200, 30,  120, 0.5)');
+  gr.addColorStop(1,   'rgba(180, 0,   100, 0.0)');
+  tc.fillStyle = gr;
+  tc.fillRect(0, 0, 32, 32);
+  const particleTex = new THREE.CanvasTexture(texCanvas);
+
+  /* ── Sample heart path ── */
+  const svgPath = document.getElementById('heart-path');
+  const pathLen = svgPath.getTotalLength();
+  const CX = 300, CY = 255, SCALE = 0.80, STEP = 0.6;
+  const targets = [];
+
+  for (let i = 0; i < pathLen; i += STEP) {
+    const pt = svgPath.getPointAtLength(i);
+    const x = (pt.x - CX) * SCALE + (Math.random() - 0.5) * 30;
+    const y = -(pt.y - CY) * SCALE + (Math.random() - 0.5) * 30;
+    const z = (Math.random() - 0.5) * 70;
+    targets.push({ x, y, z });
+  }
+
+  const N = targets.length;
+
+  /* ── Geometry ── */
+  const posArr = new Float32Array(N * 3);
+  const geometry = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(posArr, 3);
+  geometry.setAttribute('position', posAttr);
+
+  const material = new THREE.PointsMaterial({
+    size: 3.8,
+    map: particleTex,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+
+  scene.add(new THREE.Points(geometry, material));
+
+  /* ── Proxies ── */
+  const proxies = targets.map(() => ({ x: 0, y: 0, z: 0 }));
+
+  /* ── Compute timeline duration ── */
+  // last particle delay + max duration = total forward duration
+  const lastDelay = (N - 1) * STEP * 0.002;
+  const maxDur = 5;
+  const forwardDuration = lastDelay + maxDur; // ~total time to fully form
+
+  /* ── Build main timeline ── */
+  function buildTimeline() {
+    const tl = gsap.timeline({
+      repeat: -1,
+      repeatDelay: 0.5,
+      yoyo: true,
+      onRepeat() {
+        // on each repeat (forward start), fade text in
+        gsap.to(loveText, { opacity: 1, duration: 2, ease: 'power2.inOut', delay: 1.5 });
+      },
+      onReverseComplete() {
+        // when yoyo finishes (back to center), fade text out immediately
+        gsap.to(loveText, { opacity: 0, duration: 1.2, ease: 'power2.inOut' });
+      },
+    });
+
+    proxies.forEach((proxy, idx) => {
+      const tgt = targets[idx];
+      proxy.x = 0; proxy.y = 0; proxy.z = 0;
+
+      const dur   = 2 + Math.random() * 3;
+      const delay = (idx * STEP) * 0.002;
+
+      tl.to(proxy, {
+        x: tgt.x, y: tgt.y, z: tgt.z,
+        ease: 'power2.inOut',
+        duration: dur,
+        onUpdate() {
+          const i3 = idx * 3;
+          posArr[i3]     = proxy.x;
+          posArr[i3 + 1] = proxy.y;
+          posArr[i3 + 2] = proxy.z;
+        },
+      }, delay);
+    });
+
+    return tl;
+  }
+
+  const mainTl = buildTimeline();
+
+  // Fade text in on first forward pass (after particles mostly formed)
+  gsap.to(loveText, { opacity: 1, duration: 2.5, ease: 'power2.inOut', delay: lastDelay * 0.6 });
+
+  // Schedule text fade-out when yoyo reversal starts
+  // yoyo starts at forwardDuration + repeatDelay, reverses for same duration
+  // We fade text out slightly before the reverse completes
+  function scheduleTextSync() {
+    const cycleDur = forwardDuration;
+    // At the moment the forward play ends (yoyo kicks in), fade out the text
+    gsap.delayedCall(cycleDur + 0.5, function fadeOut() {
+      gsap.to(loveText, { opacity: 0, duration: 1.5, ease: 'power2.inOut' });
+      // When reverse completes + repeatDelay, schedule next fade-in
+      gsap.delayedCall(cycleDur + 0.5 + lastDelay * 0.6, function fadeIn() {
+        gsap.to(loveText, { opacity: 1, duration: 2.5, ease: 'power2.inOut' });
+        gsap.delayedCall(cycleDur + 0.5, fadeOut);
+      });
+    });
+  }
+  scheduleTextSync();
+
+  /* ── Render loop ── */
+  function animate() {
+    requestAnimationFrame(animate);
+    posAttr.needsUpdate = true;
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  /* ── Resize ── */
+  window.addEventListener('resize', () => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  });
+})();
+</script>
+</body>
+</html>
